@@ -1,0 +1,205 @@
+import pygame
+import random
+
+# Инициализация pygame
+pygame.init()
+
+# Константы
+SCREEN_WIDTH, SCREEN_HEIGHT = 300, 600
+GRID_SIZE = 30
+GRID_WIDTH, GRID_HEIGHT = SCREEN_WIDTH // GRID_SIZE, SCREEN_HEIGHT // GRID_SIZE
+
+# Цвета
+BLACK = (0, 0, 0)
+WHITE = (255, 255, 255)
+GRAY = (128, 128, 128)
+COLORS = [
+    (0, 255, 255),  # I
+    (0, 0, 255),    # J
+    (255, 165, 0),  # L
+    (255, 255, 0),  # O
+    (0, 255, 0),    # S
+    (128, 0, 128),  # T
+    (255, 0, 0)     # Z
+]
+
+# Фигуры тетриса
+SHAPES = [
+    [[1, 1, 1, 1]],  # I
+    [[1, 0, 0], [1, 1, 1]],      # J
+    [[0, 0, 1], [1, 1, 1]],      # L
+    [[1, 1], [1, 1]],            # O
+    [[0, 1, 1], [1, 1, 0]],      # S
+    [[0, 1, 0], [1, 1, 1]],      # T
+    [[1, 1, 0], [0, 1, 1]]       # Z
+]
+
+# Создание окна
+screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+pygame.display.set_caption("Тетрис")
+clock = pygame.time.Clock()
+
+
+class Piece:
+    def __init__(self):
+        self.x = GRID_WIDTH // 2 - 2
+        self.y = 0
+        self.shape = random.choice(SHAPES)
+        self.color = COLORS[SHAPES.index(self.shape)]
+        self.rotation = 0
+
+    def image(self):
+        return self.shape
+
+
+def create_grid(locked_pos={}):
+    grid = [[BLACK for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+    for y in range(GRID_HEIGHT):
+        for x in range(GRID_WIDTH):
+            if (x, y) in locked_pos:
+                grid[y][x] = locked_pos[(x, y)]
+    return grid
+
+
+def valid_space(piece, grid):
+    accepted_pos = [[(x, y) for x in range(GRID_WIDTH) if grid[y][x] == BLACK] for y in range(GRID_HEIGHT)]
+    accepted_pos = [pos for row in accepted_pos for pos in row]
+    formatted = convert_shape_format(piece)
+    for pos in formatted:
+        if pos not in accepted_pos:
+            if pos[1] > -1:
+                return False
+    return True
+
+
+def convert_shape_format(piece):
+    positions = []
+    shape = piece.shape[piece.rotation % len(piece.shape)]
+    for i, line in enumerate(shape):
+        for j, column in enumerate(line):
+            if column:
+                positions.append((piece.x + j, piece.y + i))
+    return positions
+
+
+def check_lost(positions):
+    for pos in positions:
+        x, y = pos
+        if y < 1:
+            return True
+    return False
+
+
+def clear_rows(grid, locked):
+    inc = 0
+    for i in range(len(grid) - 1, -1, -1):
+        row = grid[i]
+        if BLACK not in row:
+            inc += 1
+            ind = i
+            for j in range(len(row)):
+                try:
+                    del locked[(j, i)]
+                except:
+                    continue
+    if inc > 0:
+        for key in sorted(list(locked), key=lambda x: x[1])[::-1]:
+            x, y = key
+            if y < ind:
+                new_key = (x, y + inc)
+                locked[new_key] = locked.pop(key)
+    return inc
+
+
+def draw_grid(surface):
+    for i in range(1, GRID_HEIGHT):
+        pygame.draw.line(surface, GRAY,
+                         (0, i * GRID_SIZE),
+                         (SCREEN_WIDTH, i * GRID_SIZE))
+
+
+def draw_window(surface, grid):
+    surface.fill(BLACK)
+    for y in range(GRID_HEIGHT):
+        for x in range(GRID_WIDTH):
+            pygame.draw.rect(surface,
+                             grid[y][x],
+                             (x * GRID_SIZE,
+                              y * GRID_SIZE,
+                              GRID_SIZE,
+                              GRID_SIZE),
+                             0)
+    draw_grid(surface)
+
+
+def main():
+    locked_positions = {}
+    grid = create_grid(locked_positions)
+    change_piece = False
+    run = True
+    current_piece = Piece()
+    next_piece = Piece()
+    clock = pygame.time.Clock()
+    fall_time = 0
+    fall_speed = 0.3
+
+    while run:
+        grid = create_grid(locked_positions)
+        fall_time += clock.get_rawtime()
+        clock.tick()
+
+        if fall_time / 1000 > fall_speed:
+            fall_time = 0
+            current_piece.y += 1
+            if not valid_space(current_piece, grid) and current_piece.y > 0:
+                current_piece.y -= 1
+                change_piece = True
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                run = False
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_LEFT:
+                    current_piece.x -= 1
+                    if not valid_space(current_piece, grid):
+                        current_piece.x += 1
+                if event.key == pygame.K_RIGHT:
+                    current_piece.x += 1
+                    if not valid_space(current_piece, grid):
+                        current_piece.x -= 1
+                if event.key == pygame.K_DOWN:
+                    current_piece.y += 1
+                    if not valid_space(current_piece, grid):
+                        current_piece.y -= 1
+                if event.key == pygame.K_UP:
+                    current_piece.rotation += 1
+                    if not valid_space(current_piece, grid):
+                        current_piece.rotation -= 1
+
+        shape_pos = convert_shape_format(current_piece)
+        for i in range(len(shape_pos)):
+            x, y = shape_pos[i]
+            if y > -1:
+                grid[y][x] = current_piece.color
+
+        if change_piece:
+            for pos in shape_pos:
+                p = (pos[0], pos[1])
+                locked_positions[p] = current_piece.color
+            current_piece = next_piece
+            next_piece = Piece()
+            change_piece = False
+            clear_rows(grid, locked_positions)
+
+        draw_window(screen, grid)
+        pygame.display.update()
+
+        if check_lost(locked_positions):
+            run = False
+
+    pygame.display.quit()
+
+
+if __name__ == "__main__":
+    main()
